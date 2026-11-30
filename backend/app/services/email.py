@@ -20,6 +20,7 @@ import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 
 from app.core.config import settings
 from app.services import email_templates
@@ -27,12 +28,29 @@ from app.services import email_templates
 logger = logging.getLogger(__name__)
 
 
-def _send(to: str, subject: str, body: str, html: str | None = None, images: dict[str, bytes] | None = None) -> None:
+def _send(
+    to: str,
+    subject: str,
+    body: str,
+    html: str | None = None,
+    images: dict[str, bytes] | None = None,
+    *,
+    from_name: str | None = None,
+    reply_to: str | None = None,
+) -> None:
     """Send one email. With `html` the message carries both a plain-text and an
-    HTML version, and `images` travel inline so the HTML can show them as cid:<key>."""
+    HTML version, and `images` travel inline so the HTML can show them as cid:<key>.
+
+    `from_name` changes only the name shown: the address stays EMAIL_FROM, the one
+    sender the provider has verified. `reply_to` is where answers go."""
     message = EmailMessage()
-    message["From"] = settings.EMAIL_FROM
+    sender = settings.EMAIL_FROM
+    if from_name:
+        sender = formataddr((from_name, parseaddr(settings.EMAIL_FROM)[1]))
+    message["From"] = sender
     message["To"] = to
+    if reply_to:
+        message["Reply-To"] = reply_to
     message["Subject"] = subject
     message.set_content(body)
     if html:
@@ -65,6 +83,27 @@ def send_password_reset(email: str, token: str, first_name: str | None = None) -
         logger.exception("Could not send the password reset email to %s", email)
         return False
     return True
+
+
+def sending_enabled() -> bool:
+    return bool(settings.EMAIL_ENABLED and settings.SMTP_HOST)
+
+
+def send_verification_invite(
+    *, to: str, business: str, business_email: str, first_name: str | None, link: str, expires: str | None, note: str | None
+) -> None:
+    """Email someone their verification link, on behalf of the business that asked.
+
+    It comes from EMAIL_FROM's address, shown as "<business> via Zener ID": a
+    provider sends only from addresses it has verified, and mail claiming to come
+    from the business's own domain would fail its SPF and DMARC checks and land
+    in spam. Replies go to the business. Raises when it could not be sent."""
+    mail = email_templates.verification_invite(first_name=first_name, business=business, link=link, expires=expires, note=note)
+    _send(to, mail.subject, mail.text, mail.html, mail.images, from_name=invite_sender(business), reply_to=business_email)
+
+
+def invite_sender(business: str) -> str:
+    return f"{business} via Zener ID"
 
 
 def reveal_token_to_caller() -> bool:

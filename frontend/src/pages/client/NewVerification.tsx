@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, ExternalLink, Mail } from 'lucide-react'
-import { createVerification, sessionQr } from '../../api'
+import { Check, Copy, ExternalLink, Mail, Send } from 'lucide-react'
+import { createVerification, previewInvite, sendInvite, sessionQr } from '../../api'
 import type { Verification } from '../../api/types'
-import { Avatar, Button, Card, Crumb, ErrorText, Field, Input, PageHead, Pill, Select, Spinner, StatusPill, buttonClass, copyText, inputClass, useToast } from '../../components/ui'
+import { Avatar, Button, Card, Crumb, ErrorText, Field, Input, Loading, Modal, PageHead, Pill, Select, Spinner, StatusPill, Textarea, buttonClass, copyText, inputClass, useData, useToast } from '../../components/ui'
 import { fmtDate, fullName } from '../../lib/format'
 
 export function NewVerification() {
@@ -106,11 +106,8 @@ function Created({ v, onAnother }: { v: Verification; onAnother: () => void }) {
   const nav = useNavigate()
   const toast = useToast()
   const [email, setEmail] = useState(v.applicant.email || '')
-  const canMail = email.includes('@')
-  // Opens the person's own mail app with the link written in: the backend does not send it.
-  const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Verify your identity')}&body=${encodeURIComponent(
-    `Hello ${v.applicant.first_name},\n\nPlease complete a short identity check: photograph your ID and take a quick face check.\n\n${v.session_url}\n\nThe link works until ${fmtDate(v.expires_at)}.`,
-  )}`
+  const [composing, setComposing] = useState(false)
+  const canMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
   return (
     <div className="grid place-items-start justify-center pt-3">
       <Card raised className="flex w-full max-w-[720px] flex-col gap-6">
@@ -133,13 +130,13 @@ function Created({ v, onAnother }: { v: Verification; onAnother: () => void }) {
             <span className="text-[12.5px] text-muted">They can scan this code with their phone to start straight away.</span>
           </div>
         </div>
-        <Field label="Send by email" hint="Opens your own email app with the message and link ready to send.">
+        <Field label="Send by email" hint="We email a styled invitation with the link, in your name. Replies come to your own email.">
           <div className="flex flex-wrap gap-2">
             <div className="relative min-w-0 flex-1">
               <Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
               <input className={`${inputClass} pl-9`} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="applicant@example.com" />
             </div>
-            <a className={buttonClass('primary')} aria-disabled={!canMail} href={canMail ? mailto : undefined} onClick={() => canMail && toast('Your email app opened with the link written in')}><Mail size={16} /> Write email</a>
+            <Button variant="primary" disabled={!canMail} onClick={() => setComposing(true)}><Mail size={16} /> Write email</Button>
           </div>
         </Field>
         <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-[18px]">
@@ -148,6 +145,69 @@ function Created({ v, onAnother }: { v: Verification; onAnother: () => void }) {
           <Button variant="primary" onClick={() => nav('/app/verifications')}>Done</Button>
         </div>
       </Card>
+      {composing && <ComposeEmail v={v} to={email.trim()} onClose={() => setComposing(false)} />}
     </div>
+  )
+}
+
+/**
+ * The invitation, previewed as the backend will send it: the business can add a
+ * note, check the address, and send. It goes out from Zener ID's sending address
+ * under the business's name, and replies reach the business's own email.
+ */
+function ComposeEmail({ v, to, onClose }: { v: Verification; to: string; onClose: () => void }) {
+  const toast = useToast()
+  const [note, setNote] = useState('')
+  const [shown, setShown] = useState('')
+  const [address, setAddress] = useState(to)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // Redraw the preview a moment after typing stops.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(note), 400)
+    return () => window.clearTimeout(timer)
+  }, [note])
+  const preview = useData(() => previewInvite(v.reference, shown), [shown])
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.trim())
+
+  const send = async () => {
+    setBusy(true); setError('')
+    try {
+      const res = await sendInvite(v.reference, address, note)
+      toast(`Email sent to ${res.sent_to}`)
+      onClose()
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal open onClose={onClose} width={680}>
+      <div className="flex flex-col gap-4">
+        <div className="pr-8">
+          <h2 className="text-lg">Email the link to {fullName(v.applicant)}</h2>
+          {preview.data && <p className="text-sm text-muted">From <b className="text-ink">{preview.data.from_name}</b> · Replies go to <b className="text-ink">{preview.data.reply_to}</b></p>}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <Field label="To">
+            <Input type="email" value={address} onChange={e => setAddress(e.target.value)} aria-invalid={!!address && !valid} />
+          </Field>
+          <Field label="Subject">
+            <Input readOnly value={preview.data?.subject ?? ''} className="bg-tint" />
+          </Field>
+        </div>
+        <Field label="Add a personal note (optional)">
+          <Textarea value={note} maxLength={1000} onChange={e => setNote(e.target.value)} className="!min-h-16" placeholder="e.g. As discussed on the phone, this is the last step to open your account." />
+        </Field>
+        <div className="relative h-[340px] overflow-hidden rounded-lg ring-1 ring-line">
+          {preview.data
+            ? <iframe title="Email preview" srcDoc={preview.data.html} sandbox="" className="size-full border-0 bg-tint" />
+            : preview.error ? <div className="p-4"><ErrorText>{preview.error}</ErrorText></div> : <Loading label="Preparing the email…" />}
+        </div>
+        {error && <ErrorText>{error}</ErrorText>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={busy || !valid || !preview.data} onClick={send}>{busy ? <Spinner sm /> : <><Send size={16} /> Send email</>}</Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
