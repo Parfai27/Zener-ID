@@ -142,3 +142,118 @@ def password_reset(*, link: str, minutes: int, email: str, first_name: str | Non
         ),
         images=images,
     )
+
+
+def verification_invite(
+    *, first_name: str | None, business: str, link: str, expires: str | None, note: str | None = None
+) -> Email:
+    """The email a business sends someone it wants verified, with their link."""
+    name = first_name.strip() if first_name and first_name.strip() else None
+    greeting = f"Hello {name}," if name else "Hello,"
+    images = _logo()
+    href = escape(link, quote=True)
+    biz = escape(business)
+
+    note_html = ""
+    if note and note.strip():
+        note_html = f"""            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+              <tr>
+                <td style="background:{TINT};border-left:3px solid {MINT};border-radius:8px;padding:12px 16px;font-family:{TEXT_FONT};font-size:14px;line-height:22px;color:{INK};">
+                  {escape(note.strip()).replace(chr(10), "<br>")}
+                  <div style="margin-top:6px;font-size:12.5px;color:{MUTED};">{biz}</div>
+                </td>
+              </tr>
+            </table>
+"""
+
+    def step(number: int, title: str, text: str) -> str:
+        return f"""                <td width="33%" valign="top" style="padding:0 6px;text-align:center;font-family:{TEXT_FONT};">
+                  <div style="display:inline-block;width:30px;height:30px;line-height:30px;border-radius:15px;background:{PINE};color:#ffffff;font-weight:700;font-size:14px;">{number}</div>
+                  <div style="margin-top:8px;font-size:14px;font-weight:700;color:{INK};">{title}</div>
+                  <div style="margin-top:2px;font-size:12.5px;line-height:18px;color:{MUTED};">{text}</div>
+                </td>"""
+
+    def need(text: str) -> str:
+        return f"""                    <tr><td style="padding:3px 0;font-family:{TEXT_FONT};font-size:14px;line-height:20px;color:{INK};"><span style="color:{EVERGREEN};font-weight:700;">&#10003;</span>&nbsp; {text}</td></tr>"""
+
+    until = (
+        f'<p style="margin:0 0 26px;font-family:{TEXT_FONT};font-size:13px;line-height:20px;color:{MUTED};text-align:center;">'
+        f'This link works until <strong style="color:{INK};">{escape(expires)}</strong>.</p>'
+        if expires
+        else ""
+    )
+
+    content = f"""            <h1 style="margin:0 0 16px;font-family:{HEADING_FONT};font-size:24px;line-height:30px;font-weight:800;color:{INK};">{escape(greeting)}</h1>
+            <p style="margin:0 0 24px;font-family:{TEXT_FONT};font-size:15px;line-height:24px;color:{BODY};">
+              <strong style="color:{INK};">{biz}</strong> asks you to confirm your identity. It is a short check you do online,
+              from your phone or computer, and takes about <strong style="color:{INK};">3 minutes</strong>.
+            </p>
+{note_html}            <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 12px;">
+              <tr>
+                <td align="center" bgcolor="{PINE}" style="border-radius:999px;">
+                  <a href="{href}" target="_blank" style="display:inline-block;padding:15px 34px;font-family:{TEXT_FONT};font-size:16px;font-weight:700;line-height:20px;color:#ffffff;text-decoration:none;border-radius:999px;">Verify my identity &rarr;</a>
+                </td>
+              </tr>
+            </table>
+            {until}
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+              <tr>
+{step(1, "Your ID", "Take a photo of your ID document")}
+{step(2, "Face check", "A quick selfie, turning your head")}
+{step(3, "Done", f"{biz} gets the result")}
+              </tr>
+            </table>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;background:{PAPER};border-radius:10px;">
+              <tr><td style="padding:14px 18px 6px;font-family:{TEXT_FONT};font-size:13px;font-weight:700;color:{INK};">Have these ready</td></tr>
+              <tr><td style="padding:0 18px 14px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+{need("Your passport, national ID or driving licence")}
+{need("A phone or computer with a camera")}
+{need("A well-lit place")}
+                </table>
+              </td></tr>
+            </table>
+            <p style="margin:0 0 8px;font-family:{TEXT_FONT};font-size:13px;line-height:20px;color:{MUTED};">If the button does not work, copy this address into your browser:</p>
+            <p style="margin:0 0 24px;font-family:{TEXT_FONT};font-size:13px;line-height:20px;word-break:break-all;"><a href="{href}" target="_blank" style="color:{EVERGREEN};text-decoration:underline;">{escape(link)}</a></p>
+            <hr style="border:0;border-top:1px solid {LINE};margin:0 0 18px;">
+            <p style="margin:0;font-family:{TEXT_FONT};font-size:13px;line-height:20px;color:{MUTED};">
+              The link is personal to you: please do not share it. Your photos are sent securely and used only to
+              verify your identity for {biz}. Questions? Reply to this email to reach {biz}.
+            </p>"""
+
+    footer = f"""            Sent by {biz} through Zener ID · Identity verification<br>
+            You received this because {biz} asked to verify your identity."""
+
+    text = "\n".join(
+        [
+            greeting,
+            "",
+            f"{business} asks you to confirm your identity. It is a short check you do online, from your phone or computer, and takes about 3 minutes.",
+            *(["", note.strip(), f"- {business}"] if note and note.strip() else []),
+            "",
+            "Verify my identity:",
+            link,
+            *(["", f"The link works until {expires}."] if expires else []),
+            "",
+            "Have these ready:",
+            "- Your passport, national ID or driving licence",
+            "- A phone or computer with a camera",
+            "- A well-lit place",
+            "",
+            f"The link is personal to you: please do not share it. Questions? Reply to this email to reach {business}.",
+            "",
+            f"Sent by {business} through Zener ID",
+        ]
+    )
+
+    return Email(
+        subject=f"{business}: please verify your identity",
+        text=text,
+        html=_layout(
+            preheader=f"{business} asks you to confirm your identity. It takes about 3 minutes.",
+            content=content,
+            footer=footer,
+            has_logo=bool(images),
+        ),
+        images=images,
+    )

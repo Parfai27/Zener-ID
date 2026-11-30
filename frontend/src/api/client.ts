@@ -297,3 +297,16 @@ export async function clientStats() {
     recent: recent.items.map(fromSummary),
   }
 }
+
+// ---------------------------------------------------------------- emailing the link
+export interface InvitePreview { subject: string; from_name: string; reply_to: string; html: string }
+
+/** The invitation exactly as it would be sent. Sends nothing. */
+export function previewInvite(reference: string, note: string) {
+  return call<InvitePreview>(`/verifications/${encodeURIComponent(reference)}/send-link/preview`, { body: { note: note.trim() || null } })
+}
+
+/** Emails the person their link, through the backend's mail (SMTP). */
+export function sendInvite(reference: string, email: string, note: string) {
+  return call<{ sent_to: string }>(`/verifications/${encodeURIComponent(reference)}/send-link`, { body: { email: email.trim(), note: note.trim() || null } })
+}

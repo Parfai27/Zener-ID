@@ -301,7 +301,7 @@ export function Modal({ open, onClose, children, width }: { open: boolean; onClo
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="zid-ui fixed inset-0 z-50 grid animate-fade place-items-center bg-ink/40 p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 grid animate-fade place-items-center bg-ink/40 p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal className="relative max-h-full w-full max-w-[520px] animate-pop overflow-y-auto rounded-2xl bg-white px-6 py-5 shadow-lg" style={width ? { maxWidth: width } : undefined}>
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid size-7 place-items-center rounded-full text-muted hover:bg-mist"><X size={16} /></button>
         {children}

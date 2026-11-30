@@ -306,3 +306,28 @@ class ChildVerificationResponse(BaseModel):
     checks: list[dict]
     extracted: dict
     created_at: datetime
+
+
+class SendLinkRequest(BaseModel):
+    """Email the verification link to the person, from the business's dashboard."""
+
+    email: EmailStr
+    # A message from the business, shown in its own box in the email.
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class SendLinkResponse(BaseModel):
+    sent_to: str
+
+
+class SendLinkPreviewRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class SendLinkPreview(BaseModel):
+    """The email exactly as send-link would send it."""
+
+    subject: str
+    from_name: str
+    reply_to: str
+    html: str

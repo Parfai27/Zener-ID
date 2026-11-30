@@ -49,8 +49,9 @@ Vercel where Render is.
    | `DASHBOARD_URL` | the Vercel address, e.g. `https://zenerid.vercel.app` |
    | `VERIFY_BASE_URL` | the same address |
    | `CORS_ORIGINS` | the same address |
-   | `SMTP_PASSWORD` | a **new** SendGrid API key (Mail Send permission) |
-   | `EMAIL_FROM` | `Zener ID <sender@yourdomain.com>`, a sender verified in SendGrid |
+   | `SMTP_USER` | the Gmail address that sends the emails |
+   | `SMTP_PASSWORD` | a Gmail **app password** for it (Google Account → Security → 2-Step Verification → App passwords) |
+   | `EMAIL_FROM` | `Zener ID <the same Gmail address>` |
 
 4. **Apply**. The first build takes 15 to 25 minutes (it compiles the face
    library and downloads the models). Follow it under **zenerid-api → Logs**:
@@ -107,7 +108,7 @@ changes are applied when the API starts.
 - **The browser console shows a CORS error:** `CORS_ORIGINS` on Render must be the
   website's address exactly, with `https://` and no slash at the end.
 - **The API restarts with "out of memory":** move zenerid-api to the **Pro** plan (4 GB).
-- **Reset emails do not arrive:** check `EMAIL_FROM` is a verified sender in
-  SendGrid; in the Render Shell, `python -m app.scripts.send_test_email you@example.com`.
+- **Emails do not arrive:** `SMTP_USER` and `EMAIL_FROM` must be the Gmail address
+  the app password belongs to; in the Render Shell, `python -m app.scripts.send_test_email you@example.com`.
 - **QR codes or emailed links point at the wrong place:** `VERIFY_BASE_URL` and
   `DASHBOARD_URL` on Render.

@@ -55,7 +55,7 @@ In `backend/.env`:
 | `JWT_SECRET` | signing key; required outside development |
 | `DASHBOARD_URL` | the website's address, for password-reset links |
 | `VERIFY_BASE_URL` | the website's address, for verification links and QR codes |
-| `EMAIL_ENABLED`, `SMTP_*`, `EMAIL_FROM` | outgoing email (SendGrid) |
+| `EMAIL_ENABLED`, `SMTP_*`, `EMAIL_FROM` | outgoing email (Gmail with an app password) |
 
 ## More
 

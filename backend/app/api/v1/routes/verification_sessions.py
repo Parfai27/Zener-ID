@@ -10,6 +10,8 @@ Two audiences, two kinds of access:
     which is what lets them carry on from their phone.
 """
 
+import base64
+import smtplib
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -23,10 +25,12 @@ from app.core import ratelimit, urls
 from app.core.config import settings
 from app.db.models import (
     Account,
+    AuditEvent,
     FileKind,
     StepStatus,
     Verification,
     VerificationFile,
+    VerificationStatus,
     VerificationStep,
 )
 from app.db.session import get_session
@@ -35,6 +39,10 @@ from app.schemas.verification import (
     DetailStep,
     VerificationDetailResponse,
     CreateVerificationRequest,
+    SendLinkPreview,
+    SendLinkPreviewRequest,
+    SendLinkRequest,
+    SendLinkResponse,
     SessionResponse,
     StepResponse,
     VerificationResponse,
@@ -42,6 +50,8 @@ from app.schemas.verification import (
 from app.reports import verification as report
 from app.services import billing
 from app.services import due_diligence as forms
+from app.services import email as mail
+from app.services import email_templates
 from app.services import verifications as service
 from app.storage import evidence
 
@@ -280,6 +290,84 @@ def read_verification(
         reviews=reviews,
         claimed=verification.claimed or {},
     )
+
+
+def _invite(account: Account, verification: Verification, note: str | None) -> dict:
+    """What goes into the invitation: who it is from, who it greets, the link."""
+    claimed = verification.claimed or {}
+    return {
+        "business": f"{account.first_name} {account.last_name}".strip() or account.email,
+        "first_name": claimed.get("first_name") or (verification.applicant.first_name if verification.applicant else None),
+        "link": _as_response(verification).session_url,
+        "expires": verification.expires_at.strftime("%d %b %Y") if verification.expires_at else None,
+        "note": note,
+    }
+
+
+@router.post("/verifications/{reference}/send-link/preview", response_model=SendLinkPreview)
+def preview_send_link(
+    reference: str,
+    body: SendLinkPreviewRequest,
+    account: Account = Depends(current_client),
+    db: Session = Depends(get_session),
+) -> SendLinkPreview:
+    """The invitation as it would be sent, for the dashboard to show first. Sends nothing."""
+    verification = service.by_reference(db, account.id, reference)
+    if verification is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No verification with that reference")
+    invite = _invite(account, verification, body.note)
+    email = email_templates.verification_invite(
+        first_name=invite["first_name"], business=invite["business"], link=invite["link"], expires=invite["expires"], note=invite["note"]
+    )
+    # The logo travels inside a sent email (cid:); in the preview it is inlined.
+    html = email.html
+    for cid, data in email.images.items():
+        html = html.replace(f"cid:{cid}", "data:image/png;base64," + base64.b64encode(data).decode())
+    return SendLinkPreview(subject=email.subject, from_name=mail.invite_sender(invite["business"]), reply_to=account.email, html=html)
+
+
+@router.post("/verifications/{reference}/send-link", response_model=SendLinkResponse)
+def send_link(
+    reference: str,
+    body: SendLinkRequest,
+    request: Request,
+    account: Account = Depends(current_client),
+    db: Session = Depends(get_session),
+) -> SendLinkResponse:
+    """Email the person their verification link, styled, on the business's behalf.
+
+    It is shown as coming from "<business> via Zener ID" and replies go to the
+    business's own address. Only while the link still works: pending or in progress.
+    At most 30 an hour per business, and 5 an hour to one address."""
+    verification = service.by_reference(db, account.id, reference)
+    if verification is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No verification with that reference")
+    verification = service.expire_if_due(db, verification)
+    if verification.status not in (VerificationStatus.pending, VerificationStatus.in_progress):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This verification is {verification.status.value}, so its link no longer works")
+    if not mail.sending_enabled():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Sending email is not set up on this server. Copy the link instead.")
+
+    if settings.RATE_LIMITS_ENABLED:
+        retry = ratelimit.limiter.hit(f"send-link:account:{account.id}", 30, 3600)
+        if retry:
+            raise ratelimit.too_many(retry)
+    to = str(body.email).strip()
+    ratelimit.limit_per_email(request, "send-link", to.lower(), 5, 3600)
+
+    try:
+        mail.send_verification_invite(to=to, business_email=account.email, **_invite(account, verification, body.note))
+    except (OSError, smtplib.SMTPException):
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The email could not be sent. Try again in a moment.") from None
+
+    db.add(AuditEvent(
+        verification_id=verification.id,
+        event_type="verification.link_emailed",
+        actor=str(account.id),
+        payload={"to": to, "by": account.email, "note": bool(body.note and body.note.strip())},
+    ))
+    db.commit()
+    return SendLinkResponse(sent_to=to)
 
 
 _KIND_ALIASES = {
